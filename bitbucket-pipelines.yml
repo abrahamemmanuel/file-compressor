@@ -1,0 +1,58 @@
+image: php:8.1-fpm
+
+pipelines:
+  default:
+    - step:
+        name: Build, test and sniff
+        script:
+          - apt-get update && apt-get install -y git zip unzip
+          - curl -sS https://getcomposer.org/installer | php
+          - mv composer.phar /usr/local/bin/composer
+          - composer install --ignore-platform-reqs
+          - cp .env.example .env
+          - chmod +x pipeline/tests_laravel.sh
+          - ./pipeline/tests_laravel.sh
+          - ./vendor/bin/phpunit
+          - ./vendor/bin/phpcs
+        caches:
+          - composer
+        services:
+          - mysql
+          
+  branches:
+    master:
+      - parallel:
+          - step:
+              name: Build
+              size: 2x
+              services:
+                - docker
+              script:
+                - apt-get update && apt-get install -y git
+                - curl -L https://github.com/docker/compose/releases/download/1.27.4/docker-compose-`uname -s`-`uname -m` -o /usr/local/bin/docker-compose
+                - chmod +x /usr/local/bin/docker-compose
+                - docker login -u $DOCKERHUB_ID -p $DOCKERHUB_PASSWORD docker.io
+                # build the Docker containers
+                - docker-compose -f docker-compose.build.yml build
+                # push the new Docker image to the Docker registry
+                - docker-compose -f docker-compose.build.yml push
+          - step:
+              name: Deployment to production
+              deployment: production
+              trigger: automatic
+              script:
+                - pipe: atlassian/ssh-run:0.2.2
+                  variables:
+                    SSH_USER: "root"
+                    SERVER: $MEDIA_COMPRESSION_SERVER
+                    COMMAND: "docker login -u $DOCKERHUB_ID -p $DOCKERHUB_PASSWORD docker.io && /root/compressor_app/deploy.sh"
+definitions:
+  services:
+    mysql:
+      image: mysql:8
+      environment:
+        MYSQL_DATABASE: "homestead"
+        MYSQL_ROOT_PASSWORD: "root"
+        MYSQL_PASSWORD: "secret"
+    docker:
+      memory: 2048

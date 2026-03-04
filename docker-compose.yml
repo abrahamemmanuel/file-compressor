@@ -1,0 +1,77 @@
+version: "3"
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  cs_dbdata:
+    driver: local
+
+services:
+  php-fpm:
+    container_name: cs_app
+    build:
+      context: ./docker
+      dockerfile: "php-fpm/Dockerfile"
+    restart: "unless-stopped"
+    networks:
+      - app-network
+    volumes:
+      - ./:/var/www/html
+      - ./docker/php-fpm/php.ini:/usr/local/etc/php/conf.d/compressor.ini
+
+  nginx:
+    image: nginx:alpine
+    container_name: cs_webserver
+    restart: always
+    tty: true
+    ports:
+      - "${APP_PORT:-80}:80"
+      - "${SSL_PORT:-443}:443"
+    volumes:
+      - ./:/var/www/html
+      - ./docker/nginx/site.conf:/etc/nginx/conf.d/default.conf:rw
+    networks:
+      - app-network
+
+  db:
+    image: mysql:8.0
+    container_name: cs_database
+    volumes:
+      - cs_dbdata:/var/lib/mysql
+      - ./docker/mysql/my.cnf:/etc/mysql/my.cnf
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "${FORWARD_DB_PORT:-3306}:3306"
+    networks:
+      - app-network
+
+  redis:
+    image: "redis:alpine"
+    container_name: cs_redis
+    command: redis-server --appendonly yes --requirepass "${REDIS_PASSWORD}"
+    restart: "always"
+    ports:
+      - "${FORWARD_REDIS_PORT:-6379}:6379"
+    networks:
+      - app-network
+    depends_on:
+      - php-fpm
+    volumes:
+      - ./:/var/www/html
+
+  supervisor:
+    container_name: cs_supervisor
+    build:
+      context: ./docker
+      dockerfile: "supervisor/Dockerfile"
+    restart: "always"
+    networks:
+      - app-network
+    volumes:
+      - ./:/var/www/html
+      - ./docker/supervisor/supervisord.conf:/etc/supervisor/conf.d/supervisord.conf

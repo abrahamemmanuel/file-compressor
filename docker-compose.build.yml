@@ -1,0 +1,11 @@
+version: "3"
+services:
+  php-fpm:
+    build:
+      context: ./docker
+      dockerfile: "php-fpm/Dockerfile"
+
+  supervisor:
+    build:
+      context: ./docker
+      dockerfile: "supervisor/Dockerfile"
